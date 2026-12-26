@@ -6,7 +6,7 @@ import CoreGraphics
 public class SVGExporter {
 
     /// Export SVG to PNG using WebView rendering
-    public static func exportPNG(svg: SVGDocument, width: Int, height: Int, outputPath: String) async throws {
+    public static func exportPNG(svg: SVGDocument, width: Int, height: Int, outputPath: String) throws {
         let svgData = svg.svgString(pretty: false).data(using: .utf8)!
         let url = URL(fileURLWithPath: outputPath)
 
@@ -44,7 +44,7 @@ public class SVGExporter {
     }
 
     /// Export SVG to PDF using Core Graphics
-    public static func exportPDF(svg: SVGDocument, width: Int, height: Int, outputPath: String) async throws {
+    public static func exportPDF(svg: SVGDocument, width: Int, height: Int, outputPath: String) throws {
         let svgData = svg.svgString(pretty: false).data(using: .utf8)!
         let url = URL(fileURLWithPath: outputPath) as CFURL
 
@@ -73,7 +73,7 @@ public class SVGExporter {
     }
 
     /// Get a base64 PNG preview (for inline display)
-    public static func getPreview(svg: SVGDocument, width: Int = 400, height: Int = 300) async throws -> String {
+    public static func getPreview(svg: SVGDocument, width: Int = 400, height: Int = 300) throws -> String {
         let svgData = svg.svgString(pretty: false).data(using: .utf8)!
         guard let image = NSImage(data: svgData) else {
             throw SVGError.exportFailed("Failed to create image from SVG data")
@@ -109,13 +109,13 @@ public class SVGExporter {
 #else
 // Stub for non-macOS platforms
 public class SVGExporter {
-    public static func exportPNG(svg: SVGDocument, width: Int, height: Int, outputPath: String) async throws {
+    public static func exportPNG(svg: SVGDocument, width: Int, height: Int, outputPath: String) throws {
         throw SVGError.exportFailed("PNG export requires macOS")
     }
-    public static func exportPDF(svg: SVGDocument, width: Int, height: Int, outputPath: String) async throws {
+    public static func exportPDF(svg: SVGDocument, width: Int, height: Int, outputPath: String) throws {
         throw SVGError.exportFailed("PDF export requires macOS")
     }
-    public static func getPreview(svg: SVGDocument, width: Int = 400, height: Int = 300) async throws -> String {
+    public static func getPreview(svg: SVGDocument, width: Int = 400, height: Int = 300) throws -> String {
         throw SVGError.exportFailed("Preview requires macOS")
     }
 }

@@ -1,4 +1,5 @@
 import XCTest
+import CheMCPKit
 @testable import CheSvgMCPCore
 
 final class SVGDocumentTests: XCTestCase {
@@ -257,5 +258,35 @@ final class SVGDocumentTests: XCTestCase {
         manager.closeDocument(docId: id2)
 
         try? FileManager.default.removeItem(atPath: tmpPath)
+    }
+}
+
+final class SVGToolCallTests: XCTestCase {
+    private func call(_ server: CheSvgMCPServer, _ name: String, _ json: String) async throws -> String {
+        let arguments = try JSONDecoder().decode([String: Value].self, from: Data(json.utf8))
+        let result = try await server.handleToolCall(.init(name: name, arguments: arguments))
+        guard case .text(let text, _, _)? = result.content.first else { return "" }
+        XCTAssertNotEqual(result.isError, true, text)
+        return text
+    }
+
+    /// swift-sdk before 1.0 read a data URI as binary data, so an embedded image had "no href".
+    func testAnEmbeddedImageCanBeAdded() async throws {
+        let server = try await CheSvgMCPServer()
+        _ = try await call(server, "create_svg", #"{"doc_id":"d","width":100,"height":100}"#)
+        let uri = "data:image/png;base64,iVBORw0KGgo="
+        _ = try await call(server, "add_image", #"{"doc_id":"d","href":"\#(uri)"}"#)
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).svg")
+        defer { try? FileManager.default.removeItem(at: path) }
+        _ = try await call(server, "save_svg", #"{"doc_id":"d","path":"\#(path.path)"}"#)
+        XCTAssertTrue(try String(contentsOf: path, encoding: .utf8).contains(uri))
+    }
+
+    /// Models send numbers and booleans as text now and then.
+    func testNumbersAndBooleansAreReadFromText() {
+        XCTAssertEqual([Value.int(42), .double(42), .string("42")].map(\.asInt), [42, 42, 42])
+        XCTAssertEqual([Value.double(42.5), .string("42.5"), .bool(true)].map(\.asInt), [nil, nil, nil])
+        XCTAssertEqual([Value.int(42), .double(42.5), .string("42.5"), .string("x")].map(\.asDouble), [42, 42.5, 42.5, nil])
+        XCTAssertEqual([Value.bool(true), .string("true"), .string("0"), .int(1), .double(0), .int(2)].map(\.asBool), [true, true, false, true, false, nil])
     }
 }

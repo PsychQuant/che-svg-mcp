@@ -1,9 +1,9 @@
 import Foundation
-import MCP
+import CheMCPKit
 
-public class CheSvgMCPServer {
+/// An actor, so that tools run one at a time: they change the documents that it holds.
+public actor CheSvgMCPServer {
     private let server: Server
-    private let transport: StdioTransport
     private let tools: [Tool]
     private let docManager = SVGDocumentManager()
 
@@ -16,23 +16,22 @@ public class CheSvgMCPServer {
             capabilities: .init(tools: .init())
         )
 
-        transport = StdioTransport()
         await registerHandlers()
     }
 
-    public func run() async throws {
-        try await server.start(transport: transport)
-        await server.waitUntilCompleted()
+    /// Serves standard input and output until the input ends, and then ends the process.
+    public func run() async -> Never {
+        await StdioServer.run(server)
     }
 
     // MARK: - Handler Registration
 
     private func registerHandlers() async {
-        await server.withMethodHandler(ListTools.self) { [tools] _ in
+        await server.setHandler(for: ListTools.self) { [tools] _, _ in
             ListTools.Result(tools: tools)
         }
 
-        await server.withMethodHandler(CallTool.self) { [weak self] params in
+        await server.setHandler(for: CallTool.self) { [weak self] params, _ in
             guard let self else {
                 return CallTool.Result(content: [.text("Server unavailable")], isError: true)
             }
@@ -42,7 +41,7 @@ public class CheSvgMCPServer {
 
     // MARK: - Tool Call Dispatch
 
-    private func handleToolCall(_ params: CallTool.Parameters) async throws -> CallTool.Result {
+    func handleToolCall(_ params: CallTool.Parameters) throws -> CallTool.Result {
         let args = params.arguments ?? [:]
 
         do {
@@ -87,9 +86,9 @@ public class CheSvgMCPServer {
             case "set_viewbox": return try handleSetViewBox(args)
 
             // Export
-            case "export_png": return try await handleExportPNG(args)
-            case "export_pdf": return try await handleExportPDF(args)
-            case "get_preview": return try await handleGetPreview(args)
+            case "export_png": return try handleExportPNG(args)
+            case "export_pdf": return try handleExportPDF(args)
+            case "get_preview": return try handleGetPreview(args)
 
             // Batch
             case "batch_style": return try handleBatchStyle(args)
@@ -454,33 +453,33 @@ public class CheSvgMCPServer {
 
     // MARK: - Export Handlers
 
-    private func handleExportPNG(_ args: [String: Value]) async throws -> CallTool.Result {
+    private func handleExportPNG(_ args: [String: Value]) throws -> CallTool.Result {
         let (doc, _) = try getDoc(args)
         guard let outputPath = args["output_path"]?.stringValue else {
             throw SVGError.invalidArgument("output_path is required")
         }
         let width = args["width"]?.asInt ?? 800
         let height = args["height"]?.asInt ?? 600
-        try await SVGExporter.exportPNG(svg: doc, width: width, height: height, outputPath: outputPath)
+        try SVGExporter.exportPNG(svg: doc, width: width, height: height, outputPath: outputPath)
         return CallTool.Result(content: [.text("Exported PNG: \(outputPath) (\(width)×\(height))")])
     }
 
-    private func handleExportPDF(_ args: [String: Value]) async throws -> CallTool.Result {
+    private func handleExportPDF(_ args: [String: Value]) throws -> CallTool.Result {
         let (doc, _) = try getDoc(args)
         guard let outputPath = args["output_path"]?.stringValue else {
             throw SVGError.invalidArgument("output_path is required")
         }
         let width = args["width"]?.asInt ?? 800
         let height = args["height"]?.asInt ?? 600
-        try await SVGExporter.exportPDF(svg: doc, width: width, height: height, outputPath: outputPath)
+        try SVGExporter.exportPDF(svg: doc, width: width, height: height, outputPath: outputPath)
         return CallTool.Result(content: [.text("Exported PDF: \(outputPath) (\(width)×\(height))")])
     }
 
-    private func handleGetPreview(_ args: [String: Value]) async throws -> CallTool.Result {
+    private func handleGetPreview(_ args: [String: Value]) throws -> CallTool.Result {
         let (doc, _) = try getDoc(args)
         let width = args["width"]?.asInt ?? 400
         let height = args["height"]?.asInt ?? 300
-        let base64 = try await SVGExporter.getPreview(svg: doc, width: width, height: height)
+        let base64 = try SVGExporter.getPreview(svg: doc, width: width, height: height)
         return CallTool.Result(content: [.text("data:image/png;base64,\(base64)")])
     }
 
@@ -577,12 +576,20 @@ public class CheSvgMCPServer {
 // MARK: - Cross-type Value Conversion
 
 extension Value {
-    /// Double from .double or .int (JSON integers parse as .int)
-    var asDouble: Double? { Double(self, strict: false) }
-    /// Int from .int or .double (if exact)
-    var asInt: Int? { Int(self, strict: false) }
-    /// Bool from .bool or "true"/"false" strings
-    var asBool: Bool? { Bool(self, strict: false) }
+    /// A number, or text that holds one: models send both.
+    var asDouble: Double? { numberValue ?? stringValue.flatMap(Double.init) }
+    /// A whole number, or text that holds one.
+    var asInt: Int? { intValue ?? doubleValue.flatMap { Int(exactly: $0) } ?? stringValue.flatMap(Int.init) }
+    /// A boolean, or a common way to write one.
+    var asBool: Bool? {
+        if let boolValue { return boolValue }
+        if let asInt, stringValue == nil { return [0: false, 1: true][asInt] }
+        switch stringValue {
+        case "true", "t", "yes", "y", "on", "1": return true
+        case "false", "f", "no", "n", "off", "0": return false
+        default: return nil
+        }
+    }
 }
 
 // MARK: - Tool Definitions
